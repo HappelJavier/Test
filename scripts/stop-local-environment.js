@@ -1,0 +1,1 @@
+fetch('http://127.0.0.1:18080/local-test/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(async response=>{if(!response.ok)throw Error('Unable to stop local environment');console.log('Local environment is stopping.');}).catch(error=>{console.error(error.message);process.exitCode=1;});

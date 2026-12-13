@@ -1,0 +1,417 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+
+:root {
+    --font-size-xxs: 0.5rem;
+    /* 4.8px */
+    --font-size-xs: 0.6rem;
+    /* 8px */
+    --font-size-sm: 0.65rem;
+    /* 9px */
+    --font-size-md: 0.9rem;
+    /* 13px */
+    --font-size-lg: 1rem;
+    /* 14px */
+}
+
+body,
+html {
+    background-color: #0e0e10;
+    z-index: -1;
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', sans-serif;
+    color: white;
+    background-color: transparent;
+    overflow: hidden;
+}
+
+.leaderboard-panel li span:first-child {
+    font-weight: 600;
+}
+
+/* Utility class for hiding elements */
+.hidden {
+    display: none !important;
+}
+
+/* Styles for vote count and progress bar */
+.option-btn {
+    position: relative;
+    /* Needed for absolute positioning of inner elements */
+    overflow: hidden;
+    /* Hide overflow of progress bar */
+}
+
+.vote-count {
+    /*  position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%); */
+    font-size: var(--font-size-xxs);
+    font-weight: bold;
+    z-index: 2;
+    /* Above progress bar */
+    color: white;
+    /* Ensure visibility */
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.progress-bar-container {
+    display: flex;
+    flex-flow: row;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /* Full height of the button */
+    background-color: rgba(0, 0, 0, 0.3);
+    /* Background for the bar */
+    z-index: 1;
+    transform-origin: left center;
+    /* For animation */
+}
+
+.progress-bar-fill {
+    height: 100%;
+    width: 0;
+    /* Start from 0 width */
+    background-color: rgba(255, 255, 255, 0.3);
+    /* Fill color */
+    transition: width 1s ease-out;
+    /* Animation for filling */
+    transform-origin: left center;
+    /* For animation */
+}
+
+
+/* --- Animations --- */
+/* @keyframes slideInUp {
+    from {
+        transform: translate(-50%, 100px);
+        opacity: 0;
+    }
+
+    to {
+        transform: translate(-50%, 0);
+        opacity: 1;
+    }
+} */
+
+/* --- Typography --- */
+h2 {
+    font-size: var(--font-size-md);
+    font-weight: 900;
+    margin: 0 0 10px 0;
+    color: #a970ff;
+}
+
+h3 {
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    color: #eee;
+    margin: 0 0 8px 0;
+    border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+    padding-bottom: 5px;
+}
+
+#waiting-container p {
+    font-size: var(--font-size-sm);
+    color: #eee;
+}
+
+/* --- Trivia Elements --- */
+#question-text {
+    font-size: var(--font-size-lg);
+    font-weight: 900;
+    margin-bottom: 15px;
+    line-height: 1.4;
+}
+
+#interactive-area {
+    position: relative;
+    width: 100%;
+
+    margin: 0 auto;
+    height: 100%;
+}
+
+#options-grid {
+    /* position: absolute; */
+    display: flex;
+    flex-flow: column;
+    /* top: 0; */
+    /* left: 0; */
+    width: 100%;
+    height: 100%;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    /* gap: 15px; */
+    z-index: 1;
+}
+
+#timer-container {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 150px;
+    height: 150px;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.container {
+    display: flex;
+    flex-flow: column;
+    flex-wrap: nowrap;
+    background-color: #444;
+
+    padding: 20px;
+    box-sizing: border-box;
+    text-align: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+    animation: slideInUp 0.6s ease-out;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+
+}
+
+.container-button-share-mobile {
+    display: flex;
+    background-color: #444;
+    justify-content: center;
+    /* centra horizontalmente */
+    /* align-items: center; */
+    padding-top: 15px;
+    /* centra verticalmente */
+    /*  height: 100vh; */
+    /* ocupa toda la altura de la ventana */
+    /* width: 100vw; */
+}
+
+.share-id-btn-mobile {
+    display: flex;
+    width: 100%;
+    justify-content: center;
+    padding: 12px 20px;
+    font-size: var(--font-size-xs);
+    font-weight: bold;
+    color: #ffffff;
+    background: linear-gradient(135deg, #9146ff, #772ce8);
+    /* colores de Twitch */
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+
+.container-button-share {
+    display: flex;
+
+    justify-content: end;
+    align-items: center;
+    /* centra horizontalmente */
+    /* align-items: center; */
+    /* margin-top: 15px; */
+    /* centra verticalmente */
+    height: 100vh;
+    /* ocupa toda la altura de la ventana */
+    width: 100vw;
+}
+
+.share-id-btn {
+    display: inline-block;
+    padding: 12px 20px;
+    margin-right: 60px;
+    font-size: var(--font-size-xs);
+    font-weight: bold;
+    color: #ffffff;
+    background: linear-gradient(135deg, #9146ff, #772ce8);
+    /* colores de Twitch */
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+
+.option-btn {
+    width: 100%;
+    margin-block: 10px;
+    padding: 15px;
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    cursor: pointer;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    background-color: rgba(255, 255, 255, 0.15);
+    color: white;
+    border-radius: 10px;
+    transition: all 0.2s ease-in-out;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    flex-flow: row;
+}
+
+.option-btn:not(:disabled):hover {
+    background-color: rgba(255, 255, 255, 0.3);
+    transform: translateY(-3px);
+    border-color: #a970ff;
+}
+
+.option-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.option-btn.selected {
+    background-color: #a970ff;
+    border-color: #a970ff;
+    /* Removed transform: scale(1.05); to prevent enlargement */
+    box-shadow: 0 0 8px rgba(169, 112, 255, 0.3);
+    /* Reduced intensity */
+}
+
+.option-btn.correct {
+    background-color: #4CAF50;
+    /* Green color for correct */
+    border-color: #4CAF50;
+    box-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
+}
+
+/* --- Results & Leaderboard --- */
+.two-column-results-overlay {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 15px;
+    flex-flow: column;
+}
+
+.column-overlay {
+    flex: 1;
+    min-width: 0;
+}
+
+#leaderboard,
+#overall-leaderboard,
+.leaderboard-panel {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+#leaderboard li,
+#overall-leaderboard li,
+.leaderboard-panel li {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px;
+    font-size: var(--font-size-xs);
+    border-radius: 6px;
+    margin-bottom: 5px;
+    background-color: rgba(0, 0, 0, 0.2);
+}
+
+#leaderboard li:nth-child(1),
+#overall-leaderboard li:nth-child(1) {
+    background-color: rgba(212, 175, 55, 0.3);
+}
+
+#leaderboard li:nth-child(2),
+#overall-leaderboard li:nth-child(2) {
+    background-color: rgba(192, 192, 192, 0.3);
+}
+
+#leaderboard li:nth-child(3),
+#overall-leaderboard li:nth-child(3) {
+    background-color: rgba(205, 127, 50, 0.3);
+}
+
+#correct-options-info {
+    margin-top: 15px;
+    padding: 10px;
+    border-radius: 6px;
+    background-color: rgba(0, 0, 0, 0.3);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+}
+
+#leaderboard li.highlight,
+#overall-leaderboard li.highlight,
+.leaderboard-panel li.highlight {
+    background-color: #a970ff !important;
+    color: #fff;
+    font-weight: 900;
+    box-shadow: 0 0 8px rgba(169, 112, 255, 0.4);
+    /* Reduced intensity */
+    /* Removed transform: scale(1.05); to prevent enlargement */
+}
+
+#leaderboard li.separator,
+#overall-leaderboard li.separator {
+    justify-content: center;
+    font-weight: 900;
+    color: #a970ff;
+    background: none;
+}
+
+
+#timer-container-mobile {
+    position: relative;
+    width: 100%;
+    height: 30px;
+    /* Altura de la barra de progreso */
+    background-color: #444;
+    /* Color de fondo de la barra */
+    border-radius: 15px;
+    /* Bordes redondeados */
+    margin-bottom: 15px;
+    /* Espacio debajo de la barra */
+    overflow: hidden;
+    /* Para que el relleno no se salga de los bordes redondeados */
+}
+
+#progress-bar-timer-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: #38b6ff;
+    /* Color del relleno */
+    border-radius: 15px;
+}
+
+@keyframes progress-timer-animation {
+    from {
+        width: 100%;
+    }
+
+    to {
+        width: 0%;
+    }
+}
+
+#progress-bar-timer-fill.animated {
+    animation-name: progress-timer-animation;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+}
+
+#timer-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-size: var(--font-size-xs);
+    font-weight: bold;
+    color: white;
+    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+.leaderboard-panel.single-column {
+    padding: 0 10px;
+}

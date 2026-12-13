@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>TriviaQuest Overlay</title>
+    <link rel="stylesheet" href="style-mobile.css">
+</head>
+<body>
+    <div class="container-button-share-mobile">
+        <div>
+
+            <button id="idShareButton" class="share-id-btn-mobile hidden">
+                Compartir mi nombre de Twitch
+            </button>
+
+             <!-- <button id="idShareButton" class="share-id-btn ">
+                Compartir mi nombre de Twitch
+            </button> -->
+        </div>
+
+    </div>
+    <!-- Contenedor de Espera (inicialmente visible) -->
+     <div id="waiting-container" class="container hidden">
+        <!-- <h2>TriviaQuest</h2>
+        <p>Esperando que el streamer inicie una trivia...</p> -->
+    </div>
+
+    <!-- Contenedor Principal de la Trivia (inicialmente oculto) -->
+    <div id="trivia-container" class="container hidden">
+        <div id="question-text"></div>
+        <div id="timer-container-mobile">
+            <div id="progress-bar-timer-container">
+                <div id="progress-bar-timer-fill"></div>
+            </div>
+            <span id="timer-text"></span>
+        </div>
+        <div id="interactive-area">
+            
+            <div id="options-grid">
+                <button class="option-btn" data-option-index="0"></button>
+                <button class="option-btn" data-option-index="1"></button>
+                <button class="option-btn" data-option-index="2"></button>
+                <button class="option-btn" data-option-index="3"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Resultados (inicialmente oculto) -->
+    <div id="results-container" class="container hidden">
+
+        <div id="results-content" class="two-column-results-overlay">
+            <div class="column-overlay">
+                <h3>Resultados de la Ronda</h3>
+                <ul id="leaderboard"></ul>
+            </div>
+            <div class="column-overlay">
+                <h3>Puntuación General</h3>
+                <ul id="overall-leaderboard"></ul>
+            </div>
+        </div>
+
+        <div id="correct-options-info"></div>
+    </div>
+
+    <!-- Twitch Extension Helper -->
+    <script src="https://extension-files.twitch.tv/helper/v1/twitch-ext.min.js"></script>
+    <!-- Socket.io Client -->
+    <script src="socket.io.min.js"></script>
+    <!-- Tu Lógica -->
+    <script src="mobile.js"></script>
+</body>
+</html>
