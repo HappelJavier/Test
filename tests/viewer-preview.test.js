@@ -21,7 +21,10 @@ for (const mobile of [false, true]) {
         assert.ok(!/<script\b[^>]*src=/i.test(html));
         assert.ok(!/<link\b/i.test(html));
         assert.ok(!/@import/.test(html));
-        assert.ok(html.includes('color: white;'), 'removing the font import must preserve the first CSS rule');
+        const css = fs.readFileSync(path.join(root, 'frontend', mobile ? 'style-mobile.css' : 'style.css'), 'utf8');
+        const firstRule = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import\s+url\([^)]*\)\s*;/g, '').trim().split('}')[0] + '}';
+        const normalizedHtml = html.replace(/\/\*[\s\S]*?\*\//g, '');
+        assert.ok(normalizedHtml.includes(firstRule), 'inlining the stylesheet must preserve its first CSS rule');
         assert.ok(html.includes("default-src 'none'"));
         assert.ok(html.includes("event.source !== parent"));
         assert.ok(html.includes('pointer-events: none'));

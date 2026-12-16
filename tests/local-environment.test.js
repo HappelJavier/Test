@@ -14,6 +14,17 @@ test('local hub embeds one administrator and two players, with explicit stop/res
  assert.throws(()=>playerDocument({player:3,projectRoot}));
 });
 
+test('the two mobile views keep their respective answer protocol with controls outside the embedded game',()=>{
+ const hub=hubDocument('http://127.0.0.1:18081',1,'quizkyot_local_test');
+ for(const [player,protocol,payloadField] of [['1','legacy','responseTime: points'],['2','modern','elapsedMs,']]){
+  assert.ok(hub.includes('Formato del jugador '+player));
+  assert.ok(hub.includes('player='+player+'&amp;protocol='+protocol+'&amp;embedded=1'));
+  const page=playerDocument({player,protocol,view:'mobile',embedded:true,projectRoot});
+  assert.ok(page.includes(payloadField));
+  assert.ok(!page.includes('id="local-player-connect"'));
+ }
+});
+
 test('all sandbox queries select the schema within a transaction, including checked-out clients',async()=>{
  const {scopedDatabase}=require('../local-test/database');const calls=[];const pool={connect:async()=>({query:async(sql,params)=>{calls.push(sql);return {rows:[]};},release(){calls.push('release');}})};
  const db=scopedDatabase(pool,'quizkyot_local_test');await db.query('SELECT current_schema()');assert.deepEqual(calls,['BEGIN','SET LOCAL search_path TO "quizkyot_local_test"','SELECT current_schema()','COMMIT','release']);

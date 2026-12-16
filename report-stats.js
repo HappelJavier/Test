@@ -5,7 +5,11 @@
         const sorted = rows.map(row => ({ ...row, key: keyOf(row), score: number(row.score ?? row.points ?? 0), displayName: row.displayName ?? row.display_name ?? row.twitchUserId ?? row.twitch_user_id ?? 'Sin nombre' }))
             .sort((a,b) => b.score-a.score || a.displayName.localeCompare(b.displayName,'es') || a.key.localeCompare(b.key));
         const leader = sorted[0]?.score ?? 0;
-        return sorted.map((row,index) => ({...row,rank:index && row.score===sorted[index-1].score ? sorted.slice(0,index).findIndex(other=>other.score===row.score)+1:index+1,gap:leader-row.score}));
+        let rank = 0;
+        return sorted.map((row, index) => {
+            if (index === 0 || row.score !== sorted[index - 1].score) rank = index + 1;
+            return { ...row, rank, gap: leader - row.score };
+        });
     }
     function summarizeRun(detail) {
         const events=detail.events || [], answers=detail.answers || [], rounds=[...(detail.rounds || [])].sort((a,b)=>a.position-b.position);

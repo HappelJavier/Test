@@ -38,7 +38,15 @@ test('clock corrects wall-clock skew with RTT and advances after suspended rende
 function harness(failCommit = false, timers = {}) {
     const events = [], queries = [];
     let connect;
-    class IO { on(event, handler) { if (event === "connection") connect = handler; } to(room) { return { emit: (event, payload) => events.push({ room, event, payload }) }; } }
+    class IO {
+        on(event, handler) { if (event === 'connection') connect = handler; }
+        to(room) {
+            return {
+                emit: (event, payload) => events.push({ room, event, payload }),
+                except: excludedRoom => ({ emit: (event, payload) => events.push({ room, excludedRoom, event, payload }) })
+            };
+        }
+    }
     const client = { query: async (sql, params) => { queries.push({sql,params}); if (failCommit && sql === 'COMMIT') throw Error('DB unavailable'); return { rows: [] }; }, release() {} };
     const db = { query: async (sql, params) => {
         if (sql.startsWith('SELECT display_name')) return { rows: [{ display_name: 'Test' }] };
@@ -82,6 +90,24 @@ test('an intermediate round stays active; an empty final round still completes',
     assert.equal(h.run('currentQuizSession.quizId'), null);
 });
 
+test('manual finish closes the active round and sends partial scores before the final ranking', async () => {
+    const h = harness();
+    h.run(`currentQuizSession.totalQuestions = 3; currentQuizSession.runId = 'manual-run';
+        currentQuizSession.userScores = { 5: { score: 2500, displayName: 'Test' } };`);
+    let status;
+    const response = { status(code) { status = code; return this; }, json() {} };
+    await h.routes.post['/api/quiz/deactivate']({}, response);
+    assert.equal(status, 200);
+    assert.equal(h.run('currentQuizSession.quizId'), null);
+    assert.deepEqual(h.events.map(event => event.event), ['round-end', 'show-final-results']);
+    assert.equal(h.events[0].payload.roundResults[0].points, 8000);
+    assert.equal(h.events[1].payload.finalScores[5].score, 10500);
+    assert.equal(h.events[1].payload.manualStop, true);
+    assert.equal(h.events[1].excludedRoom, 'legacy:global');
+    assert.equal(h.queries.find(query => query.sql.includes('UPDATE game_runs SET ended_at')).params[0], 'stopped');
+    assert.ok(h.queries.some(query => query.sql.includes('INSERT INTO game_events') && query.params[2] === 'show-final-results'));
+});
+
 test('failed persistence does not publish results or mutate scores', async () => {
     const h = harness(true);
     await assert.rejects(h.run('endRound()'), /DB unavailable/);
@@ -91,15 +117,15 @@ test('failed persistence does not publish results or mutate scores', async () =>
 });
 
 for (const view of ['overlay', 'mobile']) {
-    test(`${view}: final results cancel the delayed round screen`, {skip: !fs.existsSync(require('node:path').resolve(__dirname, `../../../frontend/${view}.js`))}, () => {
+    test(`${view}: a new quiz cancels the previous final results while they are queued`, {skip: !fs.existsSync(require('node:path').resolve(__dirname, `../../../frontend/${view}.js`))}, () => {
         const handlers = {}, timers = new Map(), nodes = new Map();
         let id = 0;
-        const element = () => ({ classList: { add() {}, remove() {} }, style: {},
+        const element = () => ({ classList: { add() {}, remove() {}, contains() { return false; }, toggle() {} }, style: {}, dataset: {},
             querySelectorAll: () => [], querySelector: () => null, addEventListener() {},
-            appendChild() {}, setAttribute() {}, textContent: '', innerHTML: '' });
-        const document = { getElementById(key) { if (!nodes.has(key)) nodes.set(key, element()); return nodes.get(key); }, createElement: element };
+            appendChild() {}, append() {}, replaceChildren() {}, setAttribute() {}, textContent: '', innerHTML: '' });
+        const document = { body: element(), getElementById(key) { if (!nodes.has(key)) nodes.set(key, element()); return nodes.get(key); }, createElement: element };
         const socket = { on: (event, handler) => handlers[event] = handler, connected: false };
-        const context = vm.createContext({ document, window: { Twitch: { ext: { onAuthorized() {} } } },
+        const context = vm.createContext({ document, window: { Twitch: { ext: { onAuthorized() {} } }, scrollTo() {} },
             localStorage: { getItem: () => null, setItem() {} }, io: () => socket, console: { log() {} },
             createGameClock: () => ({ now: () => 1000, sync() {} }),
             setInterval() {}, clearInterval() {}, cancelAnimationFrame() {},
@@ -108,8 +134,10 @@ for (const view of ['overlay', 'mobile']) {
         handlers['round-end']({ roundResults: [], userScores: {}, correctOption: 0, optionVoteCounts: {} });
         assert.equal(timers.size, 1);
         handlers['show-final-results']({ finalScores: {} });
+        assert.equal(timers.size, 1);
+        handlers['quiz-ready']({ name: 'Próximo quiz' });
         assert.equal(timers.size, 0);
-        assert.equal(document.getElementById('results-title').textContent, 'Resultados Finales');
+        assert.notEqual(document.getElementById('results-content').style.display, 'block');
     });
 }
 
@@ -141,6 +169,41 @@ test('round closure waits for already received answers while their identity and 
  await closing;assert.equal(h.events[1].payload.finalScores[5].score,8500);
 });
 
+test('local round closes as soon as each original player has an accepted answer', async () => {
+    const scheduled = new Set();
+    const h = harness(false, {
+        setTimeout(callback) { scheduled.add(callback); return callback; },
+        clearTimeout(callback) { scheduled.delete(callback); }
+    });
+    h.context.process.env.QUIZ_CLOSE_ON_ALL_ANSWERS = '1';
+    const connect = (id, dbUserId) => {
+        const handlers = {};
+        h.connect({ id, join() {}, on(event, handler) { handlers[event] = handler; } });
+        h.run(`socketUserMap.set('${id}', { dbUserId: ${dbUserId}, isAnonymous: true });`);
+        return handlers['submit-answer'];
+    };
+    const legacy = connect('legacy-player', 6);
+    const modern = connect('modern-player', 7);
+    h.run(`currentQuizSession.currentQuestion = null; currentQuizSession.questionIndex = 0;
+        currentQuizSession.questions = [{ id: 3, text: 'Pregunta', options: ['A','B','C','D'], correct_option: 0, time_limit: 10 }, {}];`);
+    let status;
+    const response = { status(code) { status = code; return this; }, json() {} };
+    await h.routes.post['/api/quiz/next-question']({}, response);
+    assert.equal(status, 200);
+    h.run('currentQuizSession.currentQuestion.startsAt = Date.now() - 2500');
+    const roundId = h.run('currentQuizSession.currentQuestion.roundId');
+    const late = connect('late-player', 8);
+    await legacy({ questionId: 3, selectedOption: 0, responseTime: 8500, twitchUserId: 'U_legacy' });
+    await late({ questionId: 3, selectedOption: 0, elapsedMs: 1500, twitchUserId: 'U_late', roundId });
+    assert.ok(h.run('currentQuizSession.currentQuestion'), 'a late socket cannot replace an expected player');
+    assert.equal(scheduled.size, 1);
+    await modern({ questionId: 3, selectedOption: 0, elapsedMs: 1750, twitchUserId: 'U_modern', roundId });
+    assert.equal(h.run('currentQuizSession.currentQuestion'), null);
+    assert.equal(scheduled.size, 0);
+    assert.equal(h.events.filter(event => event.event === 'round-end').length, 1);
+    assert.equal(h.run('currentQuizSession.userScores[7].score'), 8250);
+});
+
 
 test('old remaining-time answers score normally without missing-field audit failures', async () => {
  const h=harness(), handlers={};
@@ -169,11 +232,12 @@ test('legacy duplicates stay blocked and a real drift still produces only a drif
  assert.equal(h.run('currentQuizSession.currentQuestion.receivedAnswerCount'),1);
 });
 
-test('legacy final-screen resend stays isolated and cannot overwrite a new game',async()=>{
+test('legacy final ranking waits for the round breakdown and cannot overwrite a new game',async()=>{
  const scheduled=[];
  const h=harness(false,{setTimeout(callback,delay){const timer={callback,delay,unref(){}};scheduled.push(timer);return timer;},clearTimeout(){}});
  await h.run('endRound()');
- assert.equal(scheduled[0].delay,4500);
+ assert.ok(scheduled[0].delay > 8500 && scheduled[0].delay <= 9000);
+ assert.equal(h.events[1].excludedRoom,'legacy:global');
  scheduled[0].callback();
  assert.equal(h.events[2].room,'legacy:global');assert.equal(h.events[2].event,'show-final-results');
  h.run('currentQuizSession.quizId=99');scheduled[0].callback();

@@ -37,20 +37,39 @@ async function main(){
   }catch(error){await connection.query('ROLLBACK');throw error;}finally{connection.release();}
   const store=require('../content-store');
   const marker='[PRUEBA LOCAL] Dos jugadores';
+  const definitions=[
+   {text:'¿Cuál es la capital de Japón?',options:['Tokio','Osaka','Kioto','Nara'],correctOption:0},
+   {text:'¿Cuántos lados tiene un triángulo?',options:['Uno','Dos','Cuatro','Tres'],correctOption:3},
+   {text:'¿Qué planeta es conocido como el planeta rojo?',options:['Venus','Marte','Júpiter','Saturno'],correctOption:1}
+  ];
   const existing=(await db.query('SELECT id FROM quizzes WHERE name=$1 AND archived_at IS NULL ORDER BY id LIMIT 1',[marker])).rows[0];
-  if(existing)quizId=existing.id;
-  else{
-   const definitions=[{text:'Prueba local: ¿cuál es la capital de Japón?',options:['Tokio','Osaka','Kioto','Nara'],correctOption:0},{text:'Prueba local: ¿cuántos lados tiene un triángulo?',options:['Uno','Dos','Cuatro','Tres'],correctOption:3},{text:'Prueba local: ¿qué planeta es conocido como el planeta rojo?',options:['Venus','Marte','Júpiter','Saturno'],correctOption:1}];
+  if(existing){
+   quizId=existing.id;
+   for(const question of await store.quizContent(db,quizId)){
+    const original=definitions.find(({text})=>question.text==='Prueba local: '+text[0]+text[1].toLocaleLowerCase('es')+text.slice(2));
+    if(original&&!question.archived_at){
+     await store.saveQuestion(db,question.id,{revision:question.revision,text:original.text,options:question.options,correctOption:question.correct_option});
+    }
+   }
+  }else{
    const questions=[];for(const definition of definitions){const question=await store.saveQuestion(db,null,definition);questions.push({question_id:question.id,time_limit:45});}
    quizId=(await store.saveQuiz(db,null,{name:marker,questions})).id;
   }
   for(const number of [1,2])await db.query('INSERT INTO users(twitch_user_id,display_name) VALUES($1,$2) ON CONFLICT(twitch_user_id) DO NOTHING',['U_local_test_player_'+number,'User '+number]);
   const dbFile=require.resolve('../db');require.cache[dbFile]={id:dbFile,filename:dbFile,loaded:true,exports:db};
   process.env.PORT=String(backendPort);process.env.HOST='127.0.0.1';
+  process.env.QUIZ_CLOSE_ON_ALL_ANSWERS='1';
   const application=require('../server');server=application.server;
   server.on('error',error=>{console.error('Local backend error:',error.code);stop();});
   application.app.get('/local-test',(req,res)=>res.type('html').send(hubDocument(panelUrl,quizId,schema)));
-  application.app.get('/local-test/player',(req,res)=>{const player=String(req.query.player||'');if(!['1','2'].includes(player))return res.status(400).send('Jugador inválido.');res.setHeader('Cache-Control','no-store');try{res.type('html').send(playerDocument({player,protocol:req.query.protocol==='legacy'?'legacy':'modern',view:req.query.view==='mobile'?'mobile':'desktop',projectRoot}));}catch(error){console.error('Local player could not be rendered:',error.message);res.status(500).send('No se pudo cargar el jugador local.');}});
+  application.app.get('/local-test/player',(req,res)=>{
+   const player=String(req.query.player||'');
+   if(!['1','2'].includes(player))return res.status(400).send('Jugador inválido.');
+   res.setHeader('Cache-Control','no-store');
+   try{
+    res.type('html').send(playerDocument({player,protocol:player==='1'?'legacy':'modern',view:req.query.view==='mobile'?'mobile':'desktop',embedded:req.query.embedded==='1',projectRoot}));
+   }catch(error){console.error('Local player could not be rendered:',error.message);res.status(500).send('No se pudo cargar el jugador local.');}
+  });
   application.app.get('/local-test/health',(req,res)=>res.json({ready,schema,quizId,backendUrl,panelUrl,hubUrl,pid:process.pid,panelPid:child?.pid||null}));
   const localOnly=(req,res,next)=>{if(req.headers.origin&&req.headers.origin!==backendUrl)return res.status(403).json({error:'Acción sólo disponible desde el entorno local.'});next();};
   application.app.post('/local-test/reset',localOnly,async(req,res)=>{try{await prepare();res.json({ready:true,quizId});}catch(error){res.status(409).json({error:error.message});}});

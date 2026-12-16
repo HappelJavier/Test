@@ -126,8 +126,22 @@ async function getTwitchDisplayName(twitchUserId) {
 let currentQuizSession = createSession();
 let legacyFinalTimer = null;
 let finalDeliveryGeneration = 0;
+const ROUND_RESULTS_DISPLAY_MS = 9000; // Four seconds of votes and five of round standings.
 let lastRoundRanking = [];
 let lastFinishedRanking = { active: false, overall: [], round: [], quizName: null };
+
+function questionForAdmin(question) {
+    const { id, text, options, time_limit, roundId, correct_option, startsAt, endsAt, acceptUntil } = question;
+    return { id, text, options, timeLimit: time_limit, roundId, correctOption: correct_option, startsAt, endsAt, acceptUntil };
+}
+
+function countOptionVotes(answers) {
+    const counts = { 0: 0, 1: 0, 2: 0, 3: 0, '-1': 0 };
+    for (const { selectedOption } of Object.values(answers)) {
+        if (Object.hasOwn(counts, selectedOption)) counts[selectedOption]++;
+    }
+    return counts;
+}
 
 // --- API Endpoints ---
 
@@ -172,7 +186,9 @@ app.get("/api/quiz/status", async (req, res) => {
             nextQuestion: currentQuizSession.questions?.[currentQuizSession.questionIndex] || null,
             scope: GAME_SCOPE,
             serverNow: Date.now(),
-            currentQuestion: currentQuizSession.currentQuestion ? { id: currentQuizSession.currentQuestion.id, text: currentQuizSession.currentQuestion.text, options: currentQuizSession.currentQuestion.options, timeLimit: currentQuizSession.currentQuestion.time_limit, roundId: currentQuizSession.currentQuestion.roundId, correctOption: currentQuizSession.currentQuestion.correct_option, startsAt: currentQuizSession.currentQuestion.startsAt, endsAt: currentQuizSession.currentQuestion.endsAt, acceptUntil: currentQuizSession.currentQuestion.acceptUntil } : null,
+            currentQuestion: currentQuizSession.currentQuestion ? questionForAdmin(currentQuizSession.currentQuestion) : null,
+            currentVoteCounts: countOptionVotes(currentQuizSession.currentQuestion?.answers || {}),
+            lastRound: currentQuizSession.lastRound ?? null,
             quizId: currentQuizSession.quizId,
             quizInstanceId: currentQuizSession.quizInstanceId,
             runId: currentQuizSession.runId,
@@ -241,7 +257,6 @@ app.post("/api/quiz/next-question", async (req, res) => {
         // Publish the in-memory question only after its historical snapshot is durable.
         nextQuestion.answers = {}; // Reset answers for the new round
         nextQuestion.receivedAnswerCount = 0; // Initialize received answer count
-        nextQuestion.expectedAnswerCount = activeParticipantSocketIds.size; // Set expected answers
 
         // Prepare a clean version of the question for clients (without correct_option)
         const questionForClients = {
@@ -260,6 +275,10 @@ app.post("/api/quiz/next-question", async (req, res) => {
         };
 
         await gameHistory.startRound(db, currentQuizSession, nextQuestion, questionForClients);
+        nextQuestion.expectedAnswerCount = activeParticipantSocketIds.size;
+        if (process.env.QUIZ_CLOSE_ON_ALL_ANSWERS === '1' && nextQuestion.expectedAnswerCount > 0) {
+            nextQuestion.awaitingParticipantSockets = new Set(activeParticipantSocketIds);
+        }
         currentQuizSession.currentQuestion = nextQuestion;
         lastRoundRanking = [];
         emitToGame("start-question", questionForClients);
@@ -314,21 +333,23 @@ async function finishQuiz(manualStop) {
     try {
         const payload = { finalScores: session.userScores, manualStop, scope: GAME_SCOPE, sessionEnded: true, runId: session.runId };
         await gameHistory.finish(db, session, manualStop, payload);
-        lastFinishedRanking = {active:false,runId:session.runId,quizName:session.quizName,phase:manualStop?'Detenida':'Finalizada',overall:Object.entries(session.userScores).map(([userId,row])=>({...row,userId})),round:lastRoundRanking};
+        lastFinishedRanking = {active:false,runId:session.runId,quizName:session.quizName,phase:manualStop?'Detenida':'Finalizada',overall:Object.entries(session.userScores).map(([userId,row])=>({...row,userId})),round:lastRoundRanking,lastRound:session.lastRound??null};
         resetQuizSession();
-        emitToGame(manualStop ? 'quiz-end' : 'show-final-results', payload);
-        if (!manualStop) {
-            // Old overlays cannot cancel their delayed round-results screen (4 seconds).
-            // Reassert the final screen only for legacy sockets, unless another game starts.
-            const generation = ++finalDeliveryGeneration;
-            clearTimeout(legacyFinalTimer);
-            legacyFinalTimer = setTimeout(() => {
-                if (generation === finalDeliveryGeneration && !currentQuizSession.quizId && !currentQuizSession.starting) {
-                    io.to(LEGACY_ROOM).emit('show-final-results', payload);
-                }
-            }, 4500);
-            legacyFinalTimer.unref?.();
+        const legacyDelay = Math.max(0, (session.roundResultsUntil ?? 0) - Date.now());
+        if (!legacyDelay) {
+            emitToGame('show-final-results', payload);
+            return;
         }
+        // Current viewers queue the final ranking. Legacy needs the server to wait.
+        io.to(GAME_ROOM).except(LEGACY_ROOM).emit('show-final-results', payload);
+        const generation = ++finalDeliveryGeneration;
+        clearTimeout(legacyFinalTimer);
+        legacyFinalTimer = setTimeout(() => {
+            if (generation === finalDeliveryGeneration && !currentQuizSession.quizId && !currentQuizSession.starting) {
+                io.to(LEGACY_ROOM).emit('show-final-results', payload);
+            }
+        }, legacyDelay);
+        legacyFinalTimer.unref?.();
     } catch (error) {
         session.finishing = false;
         throw error;
@@ -396,17 +417,7 @@ const endRound = async (manualStop = false) => {
         currentQuizSession.currentQuestion.time_limit // Pass time_limit
     );
 
-    // Count votes for each option
-    const optionVoteCounts = { 0: 0, 1: 0, 2: 0, 3: 0, '-1': 0 }; // Initialize counts for options and no answer
-    for (const userId in answers) {
-        const selectedOption = answers[userId].selectedOption;
-        if (optionVoteCounts.hasOwnProperty(selectedOption)) {
-            optionVoteCounts[selectedOption]++;
-        } else {
-            // Handle unexpected selectedOption values, though -1 should cover no answer
-            console.warn(`Unexpected selectedOption value: ${selectedOption}`);
-        }
-    }
+    const optionVoteCounts = countOptionVotes(answers);
 
     // Use a transaction to ensure all or nothing
     let client;
@@ -470,13 +481,15 @@ const endRound = async (manualStop = false) => {
     }
 
     lastRoundRanking = finalRoundResults;
-    // Emit final round results and updated overall scores
-    emitToGame("round-end", {
+    currentQuizSession.roundResultsUntil = Date.now() + ROUND_RESULTS_DISPLAY_MS;
+    const roundResultsPayload = {
         roundResults: finalRoundResults,
         userScores: currentQuizSession.userScores,
         correctOption: currentQuizSession.currentQuestion.correct_option,
-        optionVoteCounts: optionVoteCounts // Add vote counts
-    });
+        optionVoteCounts
+    };
+    currentQuizSession.lastRound = { question: questionForAdmin(currentQuizSession.currentQuestion), ...roundResultsPayload };
+    emitToGame('round-end', roundResultsPayload);
 
     currentQuizSession.currentQuestion = null;
     if (currentQuizSession.submissionWindowTimeout) clearTimeout(currentQuizSession.submissionWindowTimeout);
@@ -716,6 +729,7 @@ io.on("connection", (socket) => {
         const knownUser = socketUserMap.get(socket.id);
         const audit = options => recordSuspiciousAnswer(db, observation, { userId: knownUser?.dbUserId ?? null, ...options });
         let releasePending;
+        let completedRound;
         try {
             const { questionId, selectedOption, twitchUserId, elapsedMs, roundId } = data;
             const round = currentQuizSession.currentQuestion;
@@ -829,14 +843,7 @@ io.on("connection", (socket) => {
                     currentQuizSession.currentQuestion.correct_option
                 );
 
-                // Calculate vote counts
-                const voteCounts = { 0: 0, 1: 0, 2: 0, 3: 0, '-1': 0 };
-                for (const userId in currentQuizSession.currentQuestion.answers) {
-                    const selectedOption = currentQuizSession.currentQuestion.answers[userId].selectedOption;
-                    if (voteCounts.hasOwnProperty(selectedOption)) {
-                        voteCounts[selectedOption]++;
-                    }
-                }
+                const voteCounts = countOptionVotes(currentQuizSession.currentQuestion.answers);
 
                 if (controlPanelSocketId) {
                     io.to(controlPanelSocketId).emit("live-round-update", {
@@ -850,15 +857,17 @@ io.on("connection", (socket) => {
 
             console.log(`Answer received from ${finalDisplayName} (Twitch: ${twitchUserId}). Answers received: ${currentQuizSession.currentQuestion.receivedAnswerCount}/${currentQuizSession.currentQuestion.expectedAnswerCount}`);
 
-            // Log when all expected answers have been received
-            if (currentQuizSession.currentQuestion.receivedAnswerCount >= currentQuizSession.currentQuestion.expectedAnswerCount) {
-                console.log("All expected answers received. Waiting for submission window to close.");
+            if (round.awaitingParticipantSockets?.delete(socket.id) && round.awaitingParticipantSockets.size === 0) {
+                completedRound = round;
             }
         } catch (error) {
             void audit({ reasons: ['answer_processing_error'] });
             console.error('Answer processing failed:', error.code || error.name);
         } finally {
             releasePending?.();
+            if (completedRound && currentQuizSession.currentQuestion === completedRound) {
+                await endRound().catch(error => console.error('Early round closure failed:', error));
+            }
         }
     });
 

@@ -50,7 +50,7 @@ async function finish(db,session,manualStop,payload) {
         if(session.quizInstanceId)await client.query('UPDATE quiz_instances SET end_time=clock_timestamp() WHERE id=$1',[session.quizInstanceId]);
         if(session.runId){
             await client.query('UPDATE game_runs SET ended_at=clock_timestamp(),status=$1,final_scores=$2 WHERE id=$3',[manualStop?'stopped':'completed',JSON.stringify(session.userScores),session.runId]);
-            await event(client,session.runId,null,manualStop?'quiz-end':'show-final-results',payload);
+            await event(client,session.runId,null,'show-final-results',payload);
         }
     }, false);
 }
